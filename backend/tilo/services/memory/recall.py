@@ -7,6 +7,46 @@ from sqlalchemy.orm import Session
 from tilo.core.time import utcnow
 from tilo.models import Memory, MemoryRecallEvent, Task
 
+try:
+    from sentence_transformers import SentenceTransformer
+except ImportError:
+    SentenceTransformer = None
+
+_embedding_model: "SentenceTransformer | None" = None
+
+
+def get_embedding_model() -> "SentenceTransformer | None":
+    """Lazily load and cache the local embedding model.
+
+    Returns None if `sentence-transformers` isn't installed — callers
+    must handle that and fall back to non-semantic scoring.
+    """
+    global _embedding_model
+    if SentenceTransformer is None:
+        return None
+    if _embedding_model is None:
+        _embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+    return _embedding_model
+
+
+def embed_text(text: str) -> list[float] | None:
+    """Compute an embedding vector for `text`, or None if unavailable."""
+    model = get_embedding_model()
+    if model is None:
+        return None
+    vector = model.encode(text, normalize_embeddings=True)
+    return vector.tolist()
+
+
+def cosine_similarity(a: list[float], b: list[float]) -> float:
+    """Cosine similarity between two equal-length vectors, in [-1, 1]."""
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = sum(x * x for x in a) ** 0.5
+    norm_b = sum(y * y for y in b) ** 0.5
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
 
 @dataclass(frozen=True)
 class MemoryRecallResult:
@@ -141,8 +181,13 @@ class MemoryRecallPipeline:
 
     @staticmethod
     def _semantic_score(memory: Memory, query_words: set[str]) -> float | None:
-        _ = (memory, query_words)
-        return None
+        if not memory.embedding:
+            return None
+        query_text = " ".join(query_words)
+        query_embedding = embed_text(query_text)
+        if query_embedding is None:
+            return None
+        return round(cosine_similarity(query_embedding, memory.embedding), 4)
 
     @staticmethod
     def _bounded(value: float | None) -> float:

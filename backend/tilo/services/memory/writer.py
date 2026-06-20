@@ -3,6 +3,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from tilo.models import Memory, MemoryWriteEvent
+from tilo.services.memory.recall import embed_text
 
 
 class MemoryWriter:
@@ -49,6 +50,7 @@ class MemoryWriter:
             salience=salience,
             status="confirmed" if confirmed else "candidate",
             is_confirmed=confirmed,
+            embedding=embed_text(content),
             structured_payload={
                 "reason": reason,
                 "source_artifact_id": source_artifact_id,

@@ -51,3 +51,23 @@ def test_context_reflection_orid_tone_candidate_and_memory_suppression() -> None
     assert tone_memory_payload["orid_evidence"]["reflective"]
     assert skip_actions[0]["action"] == "none"
     assert skip_memory_count == 0
+
+def test_semantic_score_falls_back_to_none_without_embedding() -> None:
+    with TestClient(app):
+        with SessionLocal() as db:
+            from tilo.services.memory.recall import MemoryRecallPipeline
+
+            memory = Memory(
+                workspace_id="semantic-test-workspace",
+                content="The client prefers async communication over calls.",
+                status="confirmed",
+                is_confirmed=True,
+            )
+            db.add(memory)
+            db.commit()
+            db.refresh(memory)
+
+            pipeline = MemoryRecallPipeline(db)
+            score = pipeline._semantic_score(memory, {"async", "communication"})
+
+    assert score is None
